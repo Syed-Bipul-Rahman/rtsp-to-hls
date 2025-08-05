@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RTSP Live Stream</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            max-width: 900px;
+            width: 100%;
+        }
+
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        #video {
+            width: 100%;
+            max-width: 800px;
+            height: auto;
+            border-radius: 15px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            background: #000;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .status {
+            color: white;
+            text-align: center;
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .loading {
+            color: #ffd700;
+        }
+
+        .error {
+            color: #ff6b6b;
+        }
+
+        .success {
+            color: #2ecc71;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+                margin: 10px;
+            }
+            
+            h1 {
+                font-size: 2em;
+            }
+            
+            button {
+                padding: 10px 20px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎥 Live RTSP Stream</h1>
+        
+        <video id="video" controls muted autoplay>
+            Your browser does not support the video tag.
+        </video>
+        
+        <div class="controls">
+            <button onclick="startStream()">▶️ Start Stream</button>
+            <button onclick="stopStream()">⏹️ Stop Stream</button>
+            <button onclick="toggleMute()">🔊 Toggle Mute</button>
+            <button onclick="toggleFullscreen()">⛶ Fullscreen</button>
+        </div>
+        
+        <div id="status" class="status loading">
+            Initializing stream...
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const statusDiv = document.getElementById('status');
+        let hls = null;
+
+        function updateStatus(message, type = 'loading') {
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+        }
+
+        function initializeStream() {
+            if (Hls.isSupported()) {
+                hls = new Hls({
+                    debug: false,
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    backBufferLength: 90
+                });
+
+                hls.loadSource('/hls/stream.m3u8');
+                hls.attachMedia(video);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                    updateStatus('Stream ready! Click play to start.', 'success');
+                });
+
+                hls.on(Hls.Events.ERROR, function(event, data) {
+                    console.error('HLS Error:', data);
+                    if (data.fatal) {
+                        switch(data.type) {
+                            case Hls.ErrorTypes.NETWORK_ERROR:
+                                updateStatus('Network error. Retrying...', 'error');
+                                hls.startLoad();
+                                break;
+                            case Hls.ErrorTypes.MEDIA_ERROR:
+                                updateStatus('Media error. Recovering...', 'error');
+                                hls.recoverMediaError();
+                                break;
+                            default:
+                                updateStatus('Fatal error occurred.', 'error');
+                                hls.destroy();
+                                break;
+                        }
+                    }
+                });
+
+                hls.on(Hls.Events.FRAG_LOADED, function() {
+                    updateStatus('🔴 Live Stream Active', 'success');
+                });
+
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                // Native HLS support (Safari)
+                video.src = '/hls/stream.m3u8';
+                updateStatus('Stream ready! (Native HLS)', 'success');
+            } else {
+                updateStatus('HLS not supported in this browser', 'error');
+            }
+        }
+
+        function startStream() {
+            if (hls) {
+                video.play().then(() => {
+                    updateStatus('🔴 Stream Playing', 'success');
+                }).catch(err => {
+                    updateStatus('Error playing stream: ' + err.message, 'error');
+                });
+            } else {
+                initializeStream();
+            }
+        }
+
+        function stopStream() {
+            if (video) {
+                video.pause();
+                updateStatus('Stream paused', 'loading');
+            }
+        }
+
+        function toggleMute() {
+            video.muted = !video.muted;
+            updateStatus(video.muted ? 'Audio muted' : 'Audio unmuted', 'success');
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                video.requestFullscreen().catch(err => {
+                    updateStatus('Fullscreen not supported', 'error');
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        // Auto-initialize when page loads
+        window.addEventListener('load', () => {
+            setTimeout(initializeStream, 1000);
+        });
+
+        // Handle video events
+        video.addEventListener('loadstart', () => updateStatus('Loading stream...', 'loading'));
+        video.addEventListener('canplay', () => updateStatus('Stream ready to play', 'success'));
+        video.addEventListener('playing', () => updateStatus('🔴 Live Stream Active', 'success'));
+        video.addEventListener('pause', () => updateStatus('Stream paused', 'loading'));
+        video.addEventListener('error', (e) => updateStatus('Video error occurred', 'error'));
+    </script>
+</body>
+</html>
